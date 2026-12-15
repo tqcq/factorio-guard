@@ -1,0 +1,9 @@
+{
+  "name": "factorio-guard",
+  "version": "0.1.0",
+  "title": "Factorio Guard",
+  "author": "tqcq",
+  "factorio_version": "2.1",
+  "description": "Zone-based protection plus automatic permission-group assignment for Factorio 2.1 multiplayer servers: rectangular zones with a minimum-role threshold (public/guest/member/admin), event-interception enforcement with item-refund paths, role auto-assignment on join, and a remote interface for integration.",
+  "contact": ""
+}
