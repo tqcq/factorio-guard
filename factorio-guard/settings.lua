@@ -46,4 +46,11 @@ data:extend({
     default_value = 500,
     order = "f",
   },
+  {
+    type = "bool-setting",
+    name = "factorio-guard-test-commands",
+    setting_type = "runtime-global",
+    default_value = false,
+    order = "g",
+  },
 })
