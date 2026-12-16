@@ -595,6 +595,7 @@ end
 -- ===== 5. deferred queue (on_nth_tick(1)) ===============================
 
 local recreate_queue = {} -- entity snapshots pending re-creation
+local pending_pre = {} -- [unit_number] = { state, tick }: pre-mine fluid/grid captures
 local restore_pending = {} -- settings-paste clones waiting for the post event
 local render_dirty = false
 local suppress = false -- true while we ourselves paste settings during restore
@@ -637,19 +638,117 @@ local function capture_entity_contents(entity)
   end
   return out
 end
+-- Full-fidelity capture for state inventories cannot hold: fluids and
+-- equipment grids. Must run while the entity is still ALIVE (pre-mine
+-- events); after engine removal every read below fails and the state is
+-- lost forever. Returns { fluid = {{name,amount}}, grid = {{name,quality,x,y}} } or nil.
+local function capture_pre_state(entity)
+  local st = {}
+  local okf, fc = pcall(function() return entity.get_fluid_contents() end)
+  if okf and type(fc) == "table" then
+    local fl = {}
+    for fname, amount in pairs(fc) do
+      if type(amount) == "number" and amount > 0 then
+        fl[#fl + 1] = { name = fname, amount = amount }
+      end
+    end
+    if #fl > 0 then st.fluid = fl end
+  end
+  local okg, g = pcall(function() return entity.grid end)
+  if okg and g then
+    local oke, eqs = pcall(function() return g.equipment end)
+    if oke and type(eqs) == "table" then
+      local grid = {}
+      for i = 1, #eqs do
+        local eq = eqs[i]
+        if eq and eq.valid then
+          local q = eq.quality
+          grid[#grid + 1] = {
+            name = eq.name,
+            quality = type(q) == "table" and q.name or nil,
+            x = eq.position and eq.position.x or nil,
+            y = eq.position and eq.position.y or nil,
+          }
+        end
+      end
+      if #grid > 0 then st.grid = grid end
+    end
+  end
+  if next(st) then return st end
+  return nil
+end
+
+-- Records the capture under the entity's unit_number (leak-guarded: mining
+-- is low-frequency, so sweep entries older than 600 ticks opportunistically).
+local function note_pre_state(entity)
+  local unit = entity.unit_number
+  if not unit then return end
+  pending_pre[unit] = { state = capture_pre_state(entity), tick = game.tick }
+  local t = game.tick
+  for u, p in pairs(pending_pre) do
+    if t - p.tick > 600 then pending_pre[u] = nil end
+  end
+  return unit
+end
+
+-- Consumes the pre-capture for this entity. When the pre hook never ran
+-- (fabricated/seam events deliver a still-alive entity) capture directly;
+-- on a real post-mine event the entity is already dead and reads fail nil.
+local function take_pre_state(entity)
+  local unit = entity.unit_number
+  if not unit then return nil end
+  local p = pending_pre[unit]
+  pending_pre[unit] = nil
+  if p and p.state then return p.state end
+  return capture_pre_state(entity)
+end
 
 -- Restores captured contents into a re-created entity (best effort).
 local function restore_entity_contents(entity, snap)
-  if not snap.contents then return end
-  for i = 1, #snap.contents do
-    local c = snap.contents[i]
-    local ok, inv = pcall(function() return entity.get_inventory(c.index) end)
-    if ok and inv and inv.valid then
-      for j = 1, #c.items do
-        local it = c.items[j]
-        local stack = { name = it.name, count = it.count }
-        if it.quality and it.quality ~= "normal" then stack.quality = it.quality end
-        pcall(function() inv.insert(stack) end)
+  if not (snap.contents or snap.pre_state) then return end
+  if snap.contents then
+    for i = 1, #snap.contents do
+      local c = snap.contents[i]
+      local ok, inv = pcall(function() return entity.get_inventory(c.index) end)
+      if ok and inv and inv.valid then
+        for j = 1, #c.items do
+          local it = c.items[j]
+          local stack = { name = it.name, count = it.count }
+          if it.quality and it.quality ~= "normal" then stack.quality = it.quality end
+          pcall(function() inv.insert(stack) end)
+        end
+      end
+    end
+  end
+  local ps = snap.pre_state
+  if ps then
+    -- fluids (tanks, pipes, machines): re-insert exactly what was read
+    -- while the entity was still alive
+    if ps.fluid then
+      for i = 1, #ps.fluid do
+        local fl = ps.fluid[i]
+        pcall(function() entity.insert_fluid({ name = fl.name, amount = fl.amount }) end)
+      end
+    end
+    -- equipment grids (spidertron, vehicles, armor): put each piece back
+    -- at its captured position; a taken slot falls back to auto-placement
+    if ps.grid then
+      local okg, g = pcall(function() return entity.grid end)
+      if okg and g then
+        for i = 1, #ps.grid do
+          local eq = ps.grid[i]
+          pcall(function()
+            local p = { name = eq.name }
+            if eq.x and eq.y then p.position = { x = eq.x, y = eq.y } end
+            if eq.quality and eq.quality ~= "normal" then p.quality = eq.quality end
+            local placed = g.put(p)
+            if not placed and eq.x and eq.y then
+              local q2 = { name = eq.name }
+              if eq.quality and eq.quality ~= "normal" then q2.quality = eq.quality end
+              g.put(q2)
+            end
+          end)
+        end
       end
     end
   end
@@ -678,8 +777,8 @@ local function spill_snapshot(surface, s)
     end)
   end
   if s.contents then
-    for i = 1, #snap.contents do
-      local c = snap.contents[i]
+    for i = 1, #s.contents do
+      local c = s.contents[i]
       for j = 1, #c.items do
         local it = c.items[j]
         local stack = { name = it.name, count = it.count }
@@ -1168,6 +1267,24 @@ local function attacker_player_of(cause)
   return nil
 end
 
+-- Pre-mine hooks: on_pre_player_mined_item / on_robot_pre_mined fire
+-- BEFORE the engine removes the entity (manual mining settles client-side
+-- and cannot be cancelled; robots are server-decided, but the pre window is
+-- still the only faithful snapshot point). Capture fluids + grids here.
+local function on_pre_player_mined_item(event)
+  if suppress then return end
+  local entity = event.entity
+  if not (entity and entity.valid) then return end
+  note_pre_state(entity)
+end
+
+local function on_robot_pre_mined(event)
+  if suppress then return end
+  local entity = event.entity
+  if not (entity and entity.valid) then return end
+  note_pre_state(entity)
+end
+
 local function on_entity_damaged(event)
   local entity = event.entity
   if not (entity and entity.valid) then return end
@@ -1218,6 +1335,7 @@ local function on_player_mined_entity(event)
     surface_index = entity.surface.index,
     player_index = pi,
     contents = capture_entity_contents(entity),
+    pre_state = take_pre_state(entity),
   }
   local okr, rec = pcall(function() return entity.get_recipe() end)
   if okr and rec then snap.recipe = rec.name end
@@ -1250,6 +1368,7 @@ local function on_robot_mined_entity(event)
         quality = quality,
         surface_index = sidx,
         contents = capture_entity_contents(entity),
+        pre_state = take_pre_state(entity),
         no_spill = true, -- the recreate path owns the cargo: never spill
       }
       local okr, rec = pcall(function() return entity.get_recipe() end)
@@ -2777,8 +2896,17 @@ remote.add_interface("factorio-guard", {
           end
           local kind = fa.kind
           if kind == "mined_entity" then
+            -- engine order: on_pre_player_mined_item fires before removal,
+            -- then on_player_mined_entity; mirror it so the harness
+            -- exercises the real pre-capture path, not only the fallback
+            if on_pre_player_mined_item then
+              on_pre_player_mined_item(fev({}))
+            end
             on_player_mined_entity(fev({ buffer = fa.buffer }))
           elseif kind == "robot_mined_entity" then
+            if on_robot_pre_mined then
+              on_robot_pre_mined(fev({}))
+            end
             if on_robot_mined_entity then
               local robot = {
                 valid = true,
@@ -2901,6 +3029,8 @@ local function register_events()
   script.on_event(defines.events.on_player_rotated_entity, on_player_rotated_entity)
   script.on_event(defines.events.on_player_flipped_entity, on_player_flipped_entity)
   script.on_event(defines.events.on_entity_damaged, on_entity_damaged)
+  script.on_event(defines.events.on_pre_player_mined_item, on_pre_player_mined_item)
+  script.on_event(defines.events.on_robot_pre_mined, on_robot_pre_mined)
   script.on_event(defines.events.on_player_mined_entity, on_player_mined_entity)
   script.on_event(defines.events.on_robot_mined_entity, on_robot_mined_entity)
   script.on_event(defines.events.on_player_mined_tile, on_player_mined_tile)
