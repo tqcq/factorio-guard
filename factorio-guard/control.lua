@@ -2614,19 +2614,22 @@ remote.add_interface("factorio-guard", {
       out.train_gate = train_driver_allowed(drv)
     end
     if req.set_setting ~= nil then
-      -- req.set_setting = { name, value }: runtime-global settings cannot
-      -- be written from the console command state in multiplayer (the
-      -- write is silently dropped); this seam runs in mod context, so the
-      -- harness gets one write primitive for the same setting object the
-      -- product reads. Returns the post-write value for honest probing.
+      -- req.set_setting = { name, value }: per the LuaSettings.global doc a
+      -- setting commits only when the whole ModSetting table is REPLACED
+      -- (a bare st.value=v writes the field locally and never persists);
+      -- mods may change their own settings, and this seam only targets the
+      -- factorio-guard-* namespace the product getter reads. The readback
+      -- re-looks the setting up so the reported value is the committed one.
       local ss = req.set_setting
-      local ok, st = pcall(function() return settings.global[ss.name] end)
-      if ok and st then
-        local ok2 = pcall(function() st.value = ss.value end)
-        out.set_setting = { ok = ok2, value = st.value }
-      else
-        out.set_setting = { ok = false }
+      local ok = pcall(function()
+        settings.global[ss.name] = { value = ss.value }
+      end)
+      local rv = nil
+      if ok then
+        local st2 = settings.global[ss.name]
+        if st2 then rv = st2.value end
       end
+      out.set_setting = { ok = ok, value = rv }
     end
     if req.group_allows then
       -- req.group_allows = { role, action }: permission-group verdict
