@@ -20,26 +20,14 @@ jobs:
       MOD_TOKEN: ${{ secrets.MOD_TOKEN }}
       CI_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - name: Checkout repository (plain git, works on Gitea runners)
-        run: |
-          set -eu
-          ref="${GITHUB_REF#refs/tags/}"
-          ref="${ref#refs/heads/}"
-          host="${GITHUB_SERVER_URL#https://}"
-          host="${host#http://}"
-          if [ -n "${CI_TOKEN}" ]; then
-            git clone --depth 1 --branch "$ref" "https://x-access-token:${CI_TOKEN}@${host}/${GITHUB_REPOSITORY}.git" repo
-          else
-            git clone --depth 1 --branch "$ref" "https://${host}/${GITHUB_REPOSITORY}.git" repo
-          fi
-          echo "checked out: $ref @ $(git -C repo rev-parse --short HEAD)"
+      - name: Check out repository
+        uses: actions/checkout@v4
 
       - name: Install lua for the luac gate
         run: sudo apt-get update -q && sudo apt-get install -y -q lua5.4
 
       - name: Build and gate the release zip
         run: |
-          cd repo
           python3 scripts/build_release.py
           echo "RELEASE_ZIP=dist/factorio-guard_$(python3 -c 'import json; print(json.load(open("factorio-guard/info.json"))["version"])').zip" >> "$GITHUB_ENV"
 
@@ -49,13 +37,13 @@ jobs:
           set -eu
           export GITHUB_TOKEN="${CI_TOKEN}"
           tag="${GITHUB_REF#refs/tags/}"
-          python3 repo/scripts/publish_release.py "$tag" "repo/${RELEASE_ZIP}"
+          python3 scripts/publish_release.py "$tag" "${RELEASE_ZIP}"
 
       - name: Upload to the Factorio mod portal (tag only)
         if: startsWith(github.ref, 'refs/tags/') && env.MOD_TOKEN != ''
         run: |
           set -eu
-          python3 repo/scripts/upload_portal.py "repo/${RELEASE_ZIP}"
+          python3 scripts/upload_portal.py "${RELEASE_ZIP}"
 
       - name: Warn when portal upload was skipped on a tag
         if: startsWith(github.ref, 'refs/tags/') && env.MOD_TOKEN == ''
@@ -68,4 +56,4 @@ jobs:
           set -eu
           ver="${RELEASE_ZIP#dist/factorio-guard_}"
           ver="${ver%.zip}"
-          python3 repo/scripts/verify_portal.py "$ver"
+          python3 scripts/verify_portal.py "$ver"
