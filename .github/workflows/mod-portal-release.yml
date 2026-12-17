@@ -3,9 +3,8 @@ name: release
 # No-tag push: build + gates only (zip stays in the job, sha256 in the log).
 # Tag push (v*): build + gates + repository release with the zip attached
 # + Factorio mod portal upload (needs MOD_TOKEN secret) + portal verify.
-# Release publishing uses softprops/action-gh-release@v3 (gitea mirror:
-# code.uocat.com/softprops/action-gh-release has v3 tags). Portal steps
-# stay plain shell so they are forge-independent.
+# Release publishing uses softprops/action-gh-release@v3; portal upload
+# and verify steps are plain Python/shell with no action dependencies.
 
 on:
   push:
@@ -20,10 +19,14 @@ jobs:
     env:
       MOD_TOKEN: ${{ secrets.MOD_TOKEN }}
     steps:
+      - name: Init repository with sha256 object format
+        run: git init --object-format=sha256 "$GITHUB_WORKSPACE"
+
       - name: Check out repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # full fetch: gitea's git server does not allow fetch-by-sha
+          fetch-depth: 0
+          clean: false
 
       - name: Install lua for the luac gate
         run: sudo apt-get update -q && sudo apt-get install -y -q lua5.4
