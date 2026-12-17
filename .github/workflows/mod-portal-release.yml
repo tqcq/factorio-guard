@@ -57,7 +57,7 @@ jobs:
           python3 scripts/upload_portal.py "${RELEASE_ZIP}" 2>&1 | tee /tmp/upload.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" != "0" ]; then
-            echo "::error::upload failed: $(tail -4 /tmp/upload.log | tr '\n' ' ' | cut -c1-300)"
+            echo "::error::upload failed: $(tail -10 /tmp/upload.log | tr '\n' ' ' | cut -c1-600)"
             exit 1
           fi
 
