@@ -20,14 +20,19 @@ jobs:
       MOD_TOKEN: ${{ secrets.MOD_TOKEN }}
     steps:
       - name: Init repository with sha256 object format
-        run: git init --object-format=sha256 "$GITHUB_WORKSPACE"
+        run: |
+          git --version
+          git init --object-format=sha256 "$GITHUB_WORKSPACE"
+          echo "::warning::pre-init done git=$(git --version | cut -d' ' -f3) format=$(git -C "$GITHUB_WORKSPACE" rev-parse --show-object-format) workspace=$GITHUB_WORKSPACE"
 
       - name: Check out repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
           clean: false
-
+      - name: Report workspace git state
+        if: always()
+        run: echo "::warning::post-checkout format=$(git -C "$GITHUB_WORKSPACE" rev-parse --show-object-format 2>&1 | head -1) gitdir_exists=$(test -d "$GITHUB_WORKSPACE/.git" && echo yes || echo no) config_objectformat=$(grep objectformat "$GITHUB_WORKSPACE/.git/config" 2>/dev/null || echo none)"
       - name: Install lua for the luac gate
         run: sudo apt-get update -q && sudo apt-get install -y -q lua5.4
 
