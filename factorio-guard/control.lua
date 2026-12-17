@@ -3163,5 +3163,14 @@ end)
 script.on_configuration_changed(function()
   init_storage()
   ensure_groups()
+  -- fix12b (2026-12-17 live evidence): a mod upgrade kept stale
+  -- permission groups until each player rejoined, because on_load may
+  -- not touch storage and the reload path never re-anchored. Sweep
+  -- every real player through the same join path here so offline
+  -- players recover their tier immediately; the bootstrap guard
+  -- inside assign_role_on_join makes re-registration impossible.
+  for _, player in pairs(game.players) do
+    assign_role_on_join(player)
+  end
   render_all()
 end)
