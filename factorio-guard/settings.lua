@@ -13,22 +13,32 @@ data:extend({
     name = "factorio-guard-default-role",
     setting_type = "runtime-global",
     allowed_values = { "visitor", "guest", "member" },
-    default_value = "guest",
+    default_value = "visitor",
     order = "b",
+  },
+  {
+    -- cumulative online minutes before a default visitor is lifted to
+    -- guest; 0 disables the rung entirely
+    type = "int-setting",
+    name = "factorio-guard-visitor-promote-minutes",
+    setting_type = "runtime-global",
+    minimum_value = 0,
+    default_value = 10,
+    order = "c",
   },
   {
     type = "bool-setting",
     name = "factorio-guard-zone-tool-admin-only",
     setting_type = "runtime-global",
     default_value = true,
-    order = "c",
+    order = "d",
   },
   {
     type = "bool-setting",
     name = "factorio-guard-auto-promote",
     setting_type = "runtime-global",
     default_value = true,
-    order = "d",
+    order = "e",
   },
   {
     type = "int-setting",
@@ -36,7 +46,7 @@ data:extend({
     setting_type = "runtime-global",
     minimum_value = 0,
     default_value = 6,
-    order = "e",
+    order = "f",
   },
   {
     type = "int-setting",
@@ -44,13 +54,13 @@ data:extend({
     setting_type = "runtime-global",
     minimum_value = 0,
     default_value = 500,
-    order = "f",
+    order = "g",
   },
   {
     type = "bool-setting",
     name = "factorio-guard-test-commands",
     setting_type = "runtime-global",
     default_value = false,
-    order = "g",
+    order = "h",
   },
 })

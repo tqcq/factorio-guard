@@ -129,7 +129,7 @@ local function init_storage()
   storage.zone_index = storage.zone_index or {}
   storage.role_map = storage.role_map or {}
   storage.default_role = storage.default_role
-    or settings.global["factorio-guard-default-role"].value or "guest"
+    or settings.global["factorio-guard-default-role"].value or "visitor"
   storage.render_ids = storage.render_ids or {}
   -- contribution stats + promotion bookkeeping (sections 4b-4d)
   storage.stats = storage.stats or {}
@@ -290,11 +290,11 @@ local function assign_role_on_join(player)
     -- (Save-hand-edited admins keep the dual-path rank fallback until
     -- this join re-anchors them.)
     pcall(function() player.admin = false end)
-    zg.set_player_role(player, storage.default_role or "guest", not player.connected, true)
+    zg.set_player_role(player, storage.default_role or "visitor", not player.connected, true)
     return
   end
   if stored == nil or not GROUP_NAMES[stored] then
-    zg.set_player_role(player, storage.default_role or "guest", not player.connected)
+    zg.set_player_role(player, storage.default_role or "visitor", not player.connected)
     return
   end
   zg.set_player_role(player, stored, not player.connected)
@@ -396,7 +396,7 @@ player_rank = function(player)
   if player.admin or storage.role_map[player.name] == "admin" then
     return 4
   end
-  return ROLE_RANK[storage.role_map[player.name] or "guest"] or 1
+  return ROLE_RANK[storage.role_map[player.name] or storage.default_role or "visitor"] or 1
 end
 
 -- The single spatial gate. action is diagnostics only; the verdict is purely
@@ -418,7 +418,7 @@ end
 local function rank_of_name(name)
   if name == nil then return -1 end
   if storage.role_map[name] == "admin" then return 4 end
-  return ROLE_RANK[storage.role_map[name] or "guest"] or 1
+  return ROLE_RANK[storage.role_map[name] or storage.default_role or "visitor"] or 1
 end
 
 local function can_name(name, position, surface_index)
@@ -457,6 +457,7 @@ local doomed_pastes = {} -- [unit_number] = snapshot
 -- ===== 4b. contribution stats ============================================
 
 local TICKS_PER_HOUR = 216000
+local TICKS_PER_MINUTE = 3600
 
 -- Runtime: mock registry for the RCON acceptance harness seam.
 -- Mocks are plain tables (LuaPlayer is userdata), which is how product code
@@ -576,6 +577,7 @@ local function player_record(player)
     name = name,
     admin = player.admin or false,
     online_hours = player.online_time / TICKS_PER_HOUR,
+    online_ticks = player.online_time,
     role = storage.role_map[name],
     manual = storage.manual[name] or false,
     built = rec.built or 0,
@@ -596,8 +598,40 @@ local function check_promotions(players, th)
   return promoted
 end
 
+-- Visitor rung (2026-12-18 ruling): fresh players start as visitors and,
+-- after enough cumulative online time (engine-tracked, survives relogs),
+-- are lifted to guest so they can build and mine. Manually set roles and
+-- admins are left alone, exactly like the member rung.
+local function visitor_promote_minutes()
+  return settings.global["factorio-guard-visitor-promote-minutes"].value
+end
+
+local function visitor_promotion_verdict(rec, minutes)
+  if minutes <= 0 then return false end
+  if rec.admin or rec.role ~= "visitor" or rec.manual then return false end
+  return rec.online_ticks >= minutes * TICKS_PER_MINUTE
+end
+
+local function check_visitor_promotions(players, minutes)
+  local promoted = {}
+  for _, player in pairs(players) do
+    if visitor_promotion_verdict(player_record(player), minutes) then
+      zg.set_player_role(player, "guest", true, false)
+      if player.connected then
+        player.print({ "factorio-guard.visitor-promoted", minutes })
+      end
+      promoted[#promoted + 1] = player.name
+    end
+  end
+  return promoted
+end
+
 local function on_promotion_tick()
   local th = promote_settings()
+  local minutes = visitor_promote_minutes()
+  if minutes > 0 then
+    check_visitor_promotions(game.connected_players, minutes)
+  end
   if not th.enabled then return end
   check_promotions(game.connected_players, th)
 end
@@ -1852,7 +1886,7 @@ local function build_players_tab(player, content, restricted)
   pt.add({ type = "label", caption = { "factorio-guard.gui-col-status" } })
   pt.add({ type = "label", caption = { "factorio-guard.gui-col-actions" } })
   for _, name in ipairs(names) do
-    local role = storage.role_map[name] or storage.default_role or "guest"
+    local role = storage.role_map[name] or storage.default_role or "visitor"
     local p = game.players[name] or mock_by_name(name)
     local rec = storage.stats[name] or { built = 0, mined = 0 }
     local online_h = (p and p.online_time or 0) / TICKS_PER_HOUR
@@ -2258,7 +2292,7 @@ local function guard_command_impl(event)
     if not player then
       return { ok = false, msg = { "factorio-guard.guard-whoami-console" } }
     end
-    local role = storage.role_map[player.name] or storage.default_role or "guest"
+    local role = storage.role_map[player.name] or storage.default_role or "visitor"
     return {
       ok = true,
       msg = { "factorio-guard.guard-whoami", { "factorio-guard.role-" .. role }, player_rank(player) },
@@ -2465,6 +2499,11 @@ remote.add_interface("factorio-guard", {
       local th = req.thresholds or promote_settings()
       local players = {}
       for _, mock in pairs(mock_registry) do players[#players + 1] = mock end
+      local vmins = visitor_promote_minutes()
+      if type(req.run) == "table" and req.run.visitor_minutes then
+        vmins = req.run.visitor_minutes
+      end
+      out.visitor_promoted = check_visitor_promotions(players, vmins)
       out.promoted = check_promotions(players, th)
       out.count = #players
     end
