@@ -1770,7 +1770,7 @@ local function build_zones_tab(player, content)
     type = "scroll-pane", name = "zg-zones-scroll", vertical_scroll_policy = "auto",
   })
   scroll.style.maximal_height = 300
-  local zt = scroll.add({ type = "table", name = "zg-zones-table", column_count = 3 })
+  local zt = scroll.add({ type = "table", name = "zg-zones-table", column_count = 4 })
   local ids = {}
   for id in pairs(storage.zones) do ids[#ids + 1] = id end
   table.sort(ids, function(a, b) return a < b end)
@@ -1788,6 +1788,10 @@ local function build_zones_tab(player, content)
         { "factorio-guard.minrole-member" }, { "factorio-guard.minrole-admin" },
       },
       selected_index = selected,
+    })
+    zt.add({
+      type = "button", name = "zg-locate-" .. id,
+      caption = { "factorio-guard.gui-locate" },
     })
     zt.add({
       type = "button", name = "zg-delete-" .. id,
@@ -2069,6 +2073,34 @@ local function on_gui_click(event)
     if id and storage.zones[id] then
       gui_confirm_zone[pi] = id
       open_zone_confirm(player, id)
+    end
+    return
+  end
+  local loc_id = name:match("^zg%-locate%-(%d+)$")
+  if loc_id then
+    -- locate (2026-12-17 ruling): jump the map view to the zone center so
+    -- the operator can see where a listed zone actually sits. Factorio 2.1
+    -- removed LuaPlayer.zoom_to_world/open_map, so the M-key face is the
+    -- remote controller: set_controller accepts position+surface for the
+    -- remote type, then zoom 0.5 (1 = world scale, <1 zooms out) leaves a
+    -- comfortable margin. Camera-only action: nothing is persisted, the
+    -- player can wheel-zoom freely and ESC returns to their character.
+    -- pcall keeps mock harness players harmless either way.
+    local zone = storage.zones[tonumber(loc_id)]
+    if zone then
+      local a = zone.area
+      local center = {
+        x = (a.left_top.x + a.right_bottom.x) / 2,
+        y = (a.left_top.y + a.right_bottom.y) / 2,
+      }
+      pcall(function()
+        player.set_controller({
+          type = defines.controllers.remote,
+          position = center,
+          surface = zone.surface_index,
+        })
+      end)
+      pcall(function() player.zoom = 0.5 end)
     end
     return
   end
