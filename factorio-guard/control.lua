@@ -1979,19 +1979,6 @@ local function open_gui(player)
   pcall(function() player.opened = f end)
 end
 
--- toolbar entry (2026-12-17 ruling): a small always-present top-bar
--- button as the non-chat way to open the console; same rank gate and
--- same frame as /zone-gui. Best-effort: players without a top tree
--- (harness mocks) are skipped.
-local function ensure_toolbar_button(player)
-  if not (player and player.gui and player.gui.top) then return end
-  if player.gui.top["zg-toolbar-button"] then return end
-  player.gui.top.add({
-    type = "button", name = "zg-toolbar-button",
-    caption = { "factorio-guard.gui-toolbar-button" },
-    tooltip = { "factorio-guard.gui-toolbar-button-tooltip" },
-  })
-end
 
 -- runtime; [player_index] = zone id awaiting delete confirmation
 local gui_confirm_zone = {}
@@ -2032,16 +2019,6 @@ local function on_gui_click(event)
   local player = game.get_player(pi) or mock_registry[pi]
   if not player then return end
   local name = event.element.name
-  if name == "zg-toolbar-button" then
-    -- toolbar toggle: same face as /zone-gui; open_gui re-applies the
-    -- rank gate on every open attempt.
-    if gui_frame(player) then
-      close_gui(player)
-    else
-      open_gui(player)
-    end
-    return
-  end
   if name == "zg-tab-zones" or name == "zg-tab-players" then
     -- tab buttons only exist in the full (admin-tier) view
     if player_rank(player) >= 4 then
@@ -3114,11 +3091,11 @@ local function register_events()
   script.on_event(defines.events.on_player_removed, on_player_removed)
   script.on_event(defines.events.on_player_created, function(event)
     local player = game.get_player(event.player_index)
-    if player then assign_role_on_join(player); ensure_toolbar_button(player) end
+    if player then assign_role_on_join(player) end
   end)
   script.on_event(defines.events.on_player_joined_game, function(event)
     local player = game.get_player(event.player_index)
-    if player then assign_role_on_join(player); ensure_toolbar_button(player) end
+    if player then assign_role_on_join(player) end
   end)
   script.on_nth_tick(1, on_nth_tick_handler)
   -- zone entry notices, 1s cadence (wrapped so the seam can pass mocks)
@@ -3130,7 +3107,7 @@ script.on_init(function()
   init_storage()
   ensure_groups()
   register_events()
-  for _, player in pairs(game.players) do assign_role_on_join(player); ensure_toolbar_button(player) end
+  for _, player in pairs(game.players) do assign_role_on_join(player) end
   render_all()
 end)
 
