@@ -66,7 +66,7 @@ with open(zpath, "rb") as f:
 head = ("--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"%s\"\r\n"
         "Content-Type: application/zip\r\n\r\n" % (boundary, os.path.basename(zpath))).encode("utf-8")
 tail = ("--%s--\r\n" % boundary).encode("utf-8")
-data = head + payload + tail
+data = head + payload + b"\r\n" + tail
 
 code, body = post(upload_url, data, dict(auth, **{"Content-Type": "multipart/form-data; boundary=" + boundary}))
 show("finish_upload", code, body)
