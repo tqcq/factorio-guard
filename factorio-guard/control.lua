@@ -175,7 +175,7 @@ local is_server_owner -- forward declaration: assigned in section 3; the
 
 -- The group a role's capability surface lives in. The admin tier is
 -- anchored in role_map only and rides the trusted group (the largest
--- non-admin action surface); real game admins keep their current group.
+-- non-admin action surface); owners and game admins land there too.
 local function group_of(role)
   if role == "admin" then return GROUP_NAMES.trusted end
   return GROUP_NAMES[role]
@@ -199,11 +199,11 @@ function zg.set_player_role(player, role, silent, manual)
   if type(player) == "table" then
     -- red-test seam mock: record the group the switch would target
     storage.test_group_log[player.name] = group_of(role)
-  elseif player.admin then
-    -- real game admins are never moved into role groups: can() treats them
-    -- as rank 4 regardless; admin/group interplay is not documented
-    -- upstream, so keeping game admins in their current group is safe.
   else
+    -- every role change lands in group_of(role), real game admins too:
+    -- rank 4 ignores permission groups, so for an admin the group is only
+    -- the native-GUI face -- a whitelist owner shows in trusted instead
+    -- of a stale guest slot (2026-12-17 ruling).
     local g = game.permissions.get_group(group_of(role))
     if g then g.add_player(player) end
   end
@@ -273,8 +273,11 @@ local function assign_role_on_join(player)
   -- are still empty: any recorded owner or role disables it.
   if not is_server_owner(name) and next(storage.role_map) == nil
       and #server_owners() == 0 then
-    local wl = settings.global["factorio-guard-whitelist"]
-    if wl then wl.value = name end
+    -- commit by REPLACING the whole ModSetting table: a bare .value write
+    -- mutates the field locally and never commits (LuaSettings semantics;
+    -- fix12 red test), so the first joiner would stay visitor and the
+    -- anchor would be lost even before a restart.
+    settings.global["factorio-guard-whitelist"] = { value = name }
   end
   if is_server_owner(name) then
     -- way in: whitelist anchors the admin tier and grants the native game
