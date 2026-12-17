@@ -22,6 +22,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full fetch: gitea's git server does not allow fetch-by-sha
 
       - name: Install lua for the luac gate
         run: sudo apt-get update -q && sudo apt-get install -y -q lua5.4
