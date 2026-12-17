@@ -3,8 +3,9 @@ name: release
 # No-tag push: build + gates only (zip stays in the job, sha256 in the log).
 # Tag push (v*): build + gates + repository release with the zip attached
 # + Factorio mod portal upload (needs MOD_TOKEN secret) + portal verify.
-# Zero-JS-action lane (plain git shell steps) so it also runs on Gitea
-# act_runner VMs that have no node in PATH.
+# Release publishing uses softprops/action-gh-release@v3 (gitea mirror:
+# code.uocat.com/softprops/action-gh-release has v3 tags). Portal steps
+# stay plain shell so they are forge-independent.
 
 on:
   push:
@@ -18,7 +19,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       MOD_TOKEN: ${{ secrets.MOD_TOKEN }}
-      CI_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -35,11 +35,10 @@ jobs:
 
       - name: Publish repository release with the zip (tag only)
         if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          set -eu
-          export GITHUB_TOKEN="${CI_TOKEN}"
-          tag="${GITHUB_REF#refs/tags/}"
-          python3 scripts/publish_release.py "$tag" "${RELEASE_ZIP}"
+        uses: softprops/action-gh-release@v3
+        with:
+          files: ${{ env.RELEASE_ZIP }}
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload to the Factorio mod portal (tag only)
         if: startsWith(github.ref, 'refs/tags/') && env.MOD_TOKEN != ''
