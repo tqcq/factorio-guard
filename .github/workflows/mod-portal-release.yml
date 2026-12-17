@@ -54,7 +54,12 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/') && env.MOD_TOKEN != ''
         run: |
           set -eu
-          python3 scripts/upload_portal.py "${RELEASE_ZIP}"
+          python3 scripts/upload_portal.py "${RELEASE_ZIP}" 2>&1 | tee /tmp/upload.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" != "0" ]; then
+            echo "::error::upload failed: $(tail -4 /tmp/upload.log | tr '\n' ' ' | cut -c1-300)"
+            exit 1
+          fi
 
       - name: Warn when portal upload was skipped on a tag
         if: startsWith(github.ref, 'refs/tags/') && env.MOD_TOKEN == ''
