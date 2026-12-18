@@ -23,7 +23,15 @@ local GROUP_NAMES = {
 local MEMBER_DENY = {
   add_permission_group = true, delete_permission_group = true,
   edit_permission_group = true, import_permissions_string = true,
-  admin_action = true, change_multiplayer_config = true,
+  -- admin_action stays ALLOWED in every guard group (2026-12-18 live
+  -- incident): the engine routes admin players' planner/undo/copy
+  -- family through the admin_action permission, and admins ARE
+  -- subject to permission-group deny lists (the old "rank 4 ignores
+  -- permission groups" assumption was wrong). Non-admins are already
+  -- blocked from the admin surface by the engine itself, so denying
+  -- admin_action bound only real admins and locked their
+  -- copy/cut/undo/upgrade/deconstruct. 0.0.5 removes the deny.
+  change_multiplayer_config = true,
   cheat = true, set_cheat_mode_quality = true, map_editor_action = true,
   toggle_map_editor = true, spawn_item = true, market_offer = true,
   instantly_create_space_platform = true,
@@ -201,9 +209,11 @@ function zg.set_player_role(player, role, silent, manual)
     storage.test_group_log[player.name] = group_of(role)
   else
     -- every role change lands in group_of(role), real game admins too:
-    -- rank 4 ignores permission groups, so for an admin the group is only
-    -- the native-GUI face -- a whitelist owner shows in trusted instead
-    -- of a stale guest slot (2026-12-17 ruling).
+    -- admins ARE subject to permission-group deny lists (2026-12-18
+    -- live incident), so an admin-tier group must never deny actions
+    -- admins need; the group also anchors the native-GUI face -- a
+    -- whitelist owner shows in trusted instead of a stale guest slot
+    -- (2026-12-17 ruling).
     local g = game.permissions.get_group(group_of(role))
     if g then g.add_player(player) end
   end
